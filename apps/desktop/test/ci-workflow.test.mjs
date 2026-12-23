@@ -61,17 +61,36 @@ test("CI does not typecheck workspace dependencies twice", () => {
   assert.doesNotMatch(ciWorkflowSource, /run: pnpm typecheck/);
 });
 
-test("release runners validate tags without a separate job barrier", () => {
+test("release runners validate official and fork tags without a separate job barrier", () => {
   assert.doesNotMatch(releaseWorkflowSource, /^  validate:/m);
   assert.doesNotMatch(releaseWorkflowSource, /^    needs: validate$/m);
-  assert.match(
-    releaseWorkflowSource,
-    /TAG_VERSION="\$\{GITHUB_REF_NAME#v\}"/,
+  assert.equal(
+    (releaseWorkflowSource.match(/TAG_VERSION="\$\{GITHUB_REF_NAME#v\}"/g) ?? []).length,
+    3,
+    "verify, build, and pi-host-bundle all validate the tag",
   );
   assert.match(
     releaseWorkflowSource,
     /Tag v\$TAG_VERSION does not match apps\/desktop\/package\.json version \$APP_VERSION/,
   );
+  const verifyJob = releaseWorkflowSource.match(/^  verify:\n[\s\S]*?(?=^  build:)/m)?.[0];
+  assert.ok(verifyJob, "release verify job is missing");
+  assert.match(verifyJob, /name: Validate release tag/);
+  for (const snippet of [
+    'case "$TAG_VERSION" in',
+    '"$APP_VERSION")',
+    '"$APP_VERSION"-fork.*)',
+    'FORK_SUFFIX="${TAG_VERSION#"$APP_VERSION"-fork.}"',
+    '[[ ! "$FORK_SUFFIX" =~ ^[1-9][0-9]*$ ]]',
+    'GITHUB_REPOSITORY}" != "vastsa/PI-Desktop"',
+    "Fork repositories must use a fork suffix tag",
+    "has an invalid fork suffix",
+  ]) {
+    assert.ok(
+      releaseWorkflowSource.includes(snippet),
+      `release tag validation is missing: ${snippet}`,
+    );
+  }
 });
 
 test("release preparation overlaps independent work and avoids duplicate builds", () => {
@@ -260,14 +279,14 @@ test("release matrix packages both native macOS architectures", () => {
   assert.match(releaseWorkflowSource, /Merge macOS updater metadata[\s\S]*?ruby/);
 });
 
-test("macOS release signing is required on tag pushes", () => {
+test("official macOS release signing is required while fork suffix tags stay unsigned", () => {
   assert.match(
     releaseWorkflowSource,
     /workflow_dispatch:\s+inputs:\s+sign_macos:[\s\S]*?default:\s*true[\s\S]*?type:\s*boolean/,
   );
   assert.ok(
     releaseWorkflowSource.includes(
-      "MACOS_SIGN_RELEASE: ${{ github.event_name != 'workflow_dispatch' || inputs.sign_macos == true }}",
+      "MACOS_SIGN_RELEASE: ${{ (github.event_name != 'workflow_dispatch' && !contains(github.ref_name, '-fork.')) || (github.event_name == 'workflow_dispatch' && inputs.sign_macos == true) }}",
     ),
   );
 

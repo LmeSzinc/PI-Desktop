@@ -1,10 +1,10 @@
 # Release pipeline
 #
-# Trigger: push a tag `vX.Y.Z` (must match apps/desktop/package.json version).
-# The easiest way to cut a release:
-#
-#   node scripts/release.mjs 0.2.0 --tag   # bump versions + commit + create tag v0.2.0
-#   git push origin <branch> v0.2.0        # push → this workflow builds & publishes
+# Trigger: push a manually created tag. Official `vX.Y.Z` must match
+# apps/desktop/package.json version; fork `vX.Y.Z-fork.N` keeps that base
+# version and builds unsigned macOS artifacts. Never move an existing tag.
+# Official release: node scripts/release.mjs 0.2.0 --tag && git push origin <branch> v0.2.0
+# Fork release:    git tag v0.25.2-beta.3-fork.1 && git push origin v0.25.2-beta.3-fork.1
 #
 # Builds installers for every platform defined in the electron-builder config
 # (macOS dmg/zip arm64 and x64, Windows NSIS and portable ZIP x64, Linux
@@ -12,8 +12,8 @@
 # with its native pi-desktop-host-core Rust sidecar. The Linux app.asar is also
 # exported as a system-Electron repackaging asset, and all outputs — with their
 # electron-updater latest*.yml feeds — are published to the GitHub Release
-# (D126/D285/D364/D603). macOS tag artifacts are Developer ID-signed, notarized, and
-# stapled before upload (D450 / ADR 0289).
+# (D126/D285/D364/D603). Official macOS tags are Developer ID-signed, notarized, and
+# stapled before upload (D450 / ADR 0289); fork suffix tags stay unsigned.
 #
 # It also builds the headless `pi-host` bundle for both Linux architectures the
 # desktop publishes and publishes each as
@@ -60,6 +60,32 @@ jobs:
           node-version: 24
           cache: pnpm
 
+      - name: Validate release tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          set -euo pipefail
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          APP_VERSION="$(node -p "require('./apps/desktop/package.json').version")"
+          case "$TAG_VERSION" in
+            "$APP_VERSION")
+              if [ "${GITHUB_REPOSITORY}" != "vastsa/PI-Desktop" ]; then
+                echo "::error::Fork repositories must use a fork suffix tag: v$APP_VERSION-fork.<N>."
+                exit 1
+              fi
+              ;;
+            "$APP_VERSION"-fork.*)
+              FORK_SUFFIX="${TAG_VERSION#"$APP_VERSION"-fork.}"
+              if [[ ! "$FORK_SUFFIX" =~ ^[1-9][0-9]*$ ]]; then
+                echo "::error::Tag v$TAG_VERSION has an invalid fork suffix; use v$APP_VERSION-fork.<N> with a positive integer N."
+                exit 1
+              fi
+              ;;
+            *)
+              echo "::error::Tag v$TAG_VERSION does not match apps/desktop/package.json version $APP_VERSION; expected v$APP_VERSION or v$APP_VERSION-fork.<N>."
+              exit 1
+              ;;
+          esac
+
       - uses: dtolnay/rust-toolchain@stable
 
       - uses: Swatinem/rust-cache@v2
@@ -86,8 +112,8 @@ jobs:
     name: Build ${{ matrix.name }}
     needs: verify
     env:
-      # Tag pushes always sign. workflow_dispatch signs unless explicitly disabled.
-      MACOS_SIGN_RELEASE: ${{ github.event_name != 'workflow_dispatch' || inputs.sign_macos == true }}
+      # Official tag pushes always sign; fork suffix tags stay unsigned. workflow_dispatch uses its input.
+      MACOS_SIGN_RELEASE: ${{ (github.event_name != 'workflow_dispatch' && !contains(github.ref_name, '-fork.')) || (github.event_name == 'workflow_dispatch' && inputs.sign_macos == true) }}
     strategy:
       fail-fast: false
       matrix:
@@ -158,16 +184,31 @@ jobs:
             exit 1
           fi
 
-      - name: Compare tag with apps/desktop/package.json
+      - name: Validate release tag
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
+          set -euo pipefail
           TAG_VERSION="${GITHUB_REF_NAME#v}"
           APP_VERSION="$(node -p "require('./apps/desktop/package.json').version")"
-          if [ "$TAG_VERSION" != "$APP_VERSION" ]; then
-            echo "::error::Tag v$TAG_VERSION does not match apps/desktop/package.json version $APP_VERSION."
-            echo "Run 'node scripts/release.mjs $TAG_VERSION --tag' to bump versions before tagging."
-            exit 1
-          fi
+          case "$TAG_VERSION" in
+            "$APP_VERSION")
+              if [ "${GITHUB_REPOSITORY}" != "vastsa/PI-Desktop" ]; then
+                echo "::error::Fork repositories must use a fork suffix tag: v$APP_VERSION-fork.<N>."
+                exit 1
+              fi
+              ;;
+            "$APP_VERSION"-fork.*)
+              FORK_SUFFIX="${TAG_VERSION#"$APP_VERSION"-fork.}"
+              if [[ ! "$FORK_SUFFIX" =~ ^[1-9][0-9]*$ ]]; then
+                echo "::error::Tag v$TAG_VERSION has an invalid fork suffix; use v$APP_VERSION-fork.<N> with a positive integer N."
+                exit 1
+              fi
+              ;;
+            *)
+              echo "::error::Tag v$TAG_VERSION does not match apps/desktop/package.json version $APP_VERSION; expected v$APP_VERSION or v$APP_VERSION-fork.<N>."
+              exit 1
+              ;;
+          esac
 
       - name: Validate bundled models.dev catalog
         run: |
@@ -218,7 +259,7 @@ jobs:
       - name: Package unsigned macOS installer
         if: matrix.platform == 'macos' && env.MACOS_SIGN_RELEASE != 'true'
         env:
-          # Debug-only lane: workflow_dispatch with sign_macos=false.
+          # Unsigned lane: fork suffix tags and workflow_dispatch with sign_macos=false.
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: |
           set -euo pipefail
@@ -432,15 +473,31 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Compare tag with apps/desktop/package.json
+      - name: Validate release tag
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
+          set -euo pipefail
           TAG_VERSION="${GITHUB_REF_NAME#v}"
           APP_VERSION="$(node -p "require('./apps/desktop/package.json').version")"
-          if [ "$TAG_VERSION" != "$APP_VERSION" ]; then
-            echo "::error::Tag v$TAG_VERSION does not match apps/desktop/package.json version $APP_VERSION."
-            exit 1
-          fi
+          case "$TAG_VERSION" in
+            "$APP_VERSION")
+              if [ "${GITHUB_REPOSITORY}" != "vastsa/PI-Desktop" ]; then
+                echo "::error::Fork repositories must use a fork suffix tag: v$APP_VERSION-fork.<N>."
+                exit 1
+              fi
+              ;;
+            "$APP_VERSION"-fork.*)
+              FORK_SUFFIX="${TAG_VERSION#"$APP_VERSION"-fork.}"
+              if [[ ! "$FORK_SUFFIX" =~ ^[1-9][0-9]*$ ]]; then
+                echo "::error::Tag v$TAG_VERSION has an invalid fork suffix; use v$APP_VERSION-fork.<N> with a positive integer N."
+                exit 1
+              fi
+              ;;
+            *)
+              echo "::error::Tag v$TAG_VERSION does not match apps/desktop/package.json version $APP_VERSION; expected v$APP_VERSION or v$APP_VERSION-fork.<N>."
+              exit 1
+              ;;
+          esac
 
       - name: Verify native runner architecture
         if: matrix.runner_arch
