@@ -129,7 +129,7 @@ test("a run with its own data directory keeps the current start behavior", () =>
   // installation, and have to stay launchable while one is running.
   assert.match(
     installationSource,
-    /const singleInstanceRequired = !process\.env\.PI_DESKTOP_DATA_DIR;/,
+    /const singleInstanceRequired = piHomeSelected \|\| !process\.env\.PI_DESKTOP_DATA_DIR;/,
   );
   assert.match(
     installationSource,

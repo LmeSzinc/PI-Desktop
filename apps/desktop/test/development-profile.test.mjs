@@ -131,7 +131,7 @@ test("a development build takes its own userData before the single-instance lock
 
 test("main resolves one data directory and publishes it to everything below", () => {
   assert.match(installationSource, /const defaultDataDir = desktopDataDir\(isDevelopmentBuild\);/);
-  assert.match(entrySource, /prepareStorage\(defaultDataDir, !singleInstanceRequired\)/);
+  assert.match(entrySource, /prepareStorage\(defaultDataDir, storageOverridden\)/);
   assert.match(indexSource, /const storage = getStorageBootstrap\(\);/);
   assert.match(indexSource, /const dataDir = storage\.preferences\.roots\.data;/);
   // The plugin runtime resolves this root from the environment rather than
@@ -143,7 +143,7 @@ test("main resolves one data directory and publishes it to everything below", ()
   // moving the write above `singleInstanceRequired` would make every launch
   // look like it had been given an explicit data directory and skip the lock.
   const lockVerdict = installationSource.indexOf(
-    "const singleInstanceRequired = !process.env.PI_DESKTOP_DATA_DIR;",
+    "const singleInstanceRequired = piHomeSelected || !process.env.PI_DESKTOP_DATA_DIR;",
   );
   assert.ok(lockVerdict > 0);
   assert.doesNotMatch(installationSource, /process\.env\.PI_DESKTOP_DATA_DIR = dataDir;/);

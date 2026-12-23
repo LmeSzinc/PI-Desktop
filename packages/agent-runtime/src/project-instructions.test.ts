@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  globalInstructionPath,
   loadInstructionChain,
   loadProjectInstructions,
   type ProjectInstructions,
@@ -228,5 +229,19 @@ describe("projectInstructionsPrompt", () => {
     expect(projectInstructionsPrompt(instructions)).toContain(
       "## packages/api/AGENTS.md\n\nRun API tests.",
     );
+  });
+});
+
+describe("globalInstructionPath", () => {
+  it("follows PI_CODING_AGENT_DIR for a relocated profile", () => {
+    const previous = process.env.PI_CODING_AGENT_DIR;
+    const agentDir = join(tmpdir(), "pi-relocated-agent");
+    process.env.PI_CODING_AGENT_DIR = agentDir;
+    try {
+      expect(globalInstructionPath()).toBe(join(agentDir, "AGENTS.md"));
+    } finally {
+      if (previous === undefined) delete process.env.PI_CODING_AGENT_DIR;
+      else process.env.PI_CODING_AGENT_DIR = previous;
+    }
   });
 });

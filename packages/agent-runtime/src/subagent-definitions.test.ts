@@ -171,6 +171,18 @@ describe("loadSubagentDefinitions", () => {
     expect(diagnostics).toEqual([]);
   });
 
+  it("follows PI_DESKTOP_AGENTS_DIR for the global subagent directory", () => {
+    const previous = process.env.PI_DESKTOP_AGENTS_DIR;
+    const agentsDir = join(tmpdir(), "pi-relocated-agents");
+    process.env.PI_DESKTOP_AGENTS_DIR = agentsDir;
+    try {
+      expect(subagentDefinitionDir(dir)).toBe(join(agentsDir, "subagents"));
+    } finally {
+      if (previous === undefined) delete process.env.PI_DESKTOP_AGENTS_DIR;
+      else process.env.PI_DESKTOP_AGENTS_DIR = previous;
+    }
+  });
+
   it("orders global documents before builtins without project sources", async () => {
     const { definitions, diagnostics } = await loadSubagentDefinitions(null, {
       userDocuments: [

@@ -1,6 +1,7 @@
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { piAgentDir } from "@pi-desktop/agent-runtime";
 import {
   draftMatchesExisting,
   parseCcSwitchConfigJson,
@@ -94,8 +95,8 @@ async function scanPi(
   home: string,
   env: ModelConfigImportEnv,
 ): Promise<ModelConfigImportDraft[]> {
-  const agentDir = path.join(home, ".pi", "agent");
-  const fallbackDir = path.join(home, ".pi");
+  const agentDir = piAgentDir(env, home);
+  const fallbackDir = path.dirname(agentDir);
   const [models, auth, modelsStore] = await Promise.all([
     readFirstJson(
       path.join(agentDir, "models.json"),

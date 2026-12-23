@@ -20,8 +20,8 @@
  */
 
 import { readFile } from "node:fs/promises";
-import { homedir } from "node:os";
 import { join } from "node:path";
+import { piAgentDir } from "./pi-agent-dir.js";
 
 const MAX_PROMPT_BYTES = 64 * 1024;
 
@@ -42,7 +42,7 @@ export function customSystemPromptDirs(
 ): CustomSystemPromptDirs {
   return {
     ...(workspaceRoot?.trim() ? { project: join(workspaceRoot.trim(), ".pi") } : {}),
-    global: join(homedir(), ".pi", "agent"),
+    global: piAgentDir(),
   };
 }
 

@@ -161,4 +161,16 @@ describe("loadComposerTemplates", () => {
     expect(dirs.user.endsWith(join(".pi", "agent", "prompts"))).toBe(true);
     expect(composerTemplateDirs(null).project).toBeUndefined();
   });
+
+  it("follows PI_CODING_AGENT_DIR for the user-global prompt dir", () => {
+    const previous = process.env.PI_CODING_AGENT_DIR;
+    const agentDir = join(tmpdir(), "pi-relocated-agent");
+    process.env.PI_CODING_AGENT_DIR = agentDir;
+    try {
+      expect(composerTemplateDirs(null).user).toBe(join(agentDir, "prompts"));
+    } finally {
+      if (previous === undefined) delete process.env.PI_CODING_AGENT_DIR;
+      else process.env.PI_CODING_AGENT_DIR = previous;
+    }
+  });
 });

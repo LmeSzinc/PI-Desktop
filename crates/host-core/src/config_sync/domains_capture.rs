@@ -405,8 +405,22 @@ pub(crate) fn capture_instructions(
     Ok(result)
 }
 
+fn global_instruction_path_in(
+    coding_agent_dir: Option<&str>,
+    home: Option<PathBuf>,
+) -> Option<PathBuf> {
+    if let Some(configured) = coding_agent_dir {
+        let trimmed = configured.trim();
+        if !trimmed.is_empty() {
+            return Some(PathBuf::from(trimmed).join("AGENTS.md"));
+        }
+    }
+    home.map(|home| home.join(".pi").join("agent").join("AGENTS.md"))
+}
+
 fn global_instruction_path() -> Option<PathBuf> {
-    dirs::home_dir().map(|home| home.join(".pi").join("agent").join("AGENTS.md"))
+    let coding_agent_dir = std::env::var("PI_CODING_AGENT_DIR").ok();
+    global_instruction_path_in(coding_agent_dir.as_deref(), dirs::home_dir())
 }
 
 pub(crate) fn read_instruction_file(path: &Path) -> Result<Option<String>> {
@@ -696,4 +710,29 @@ pub(crate) fn capture(
     });
     snapshot.manifest.resource_ids = snapshot.resources.keys().cloned().collect();
     Ok(snapshot)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::global_instruction_path_in;
+    use std::path::PathBuf;
+
+    #[test]
+    fn global_instruction_path_prefers_pi_coding_agent_dir() {
+        let path = global_instruction_path_in(
+            Some("  /relocated/.pi/agent  "),
+            Some(PathBuf::from("/home/tester")),
+        );
+        assert_eq!(path, Some(PathBuf::from("/relocated/.pi/agent/AGENTS.md")));
+    }
+
+    #[test]
+    fn global_instruction_path_ignores_blank_override_and_falls_back_home() {
+        assert_eq!(
+            global_instruction_path_in(Some("   "), Some(PathBuf::from("/home/tester"))),
+            Some(PathBuf::from("/home/tester/.pi/agent/AGENTS.md"))
+        );
+        assert_eq!(global_instruction_path_in(Some(""), None), None);
+        assert_eq!(global_instruction_path_in(None, None), None);
+    }
 }

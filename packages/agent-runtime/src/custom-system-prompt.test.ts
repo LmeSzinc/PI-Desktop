@@ -112,4 +112,16 @@ describe("customSystemPromptDirs", () => {
   it("points the project dir at <workspace>/.pi", () => {
     expect(customSystemPromptDirs("/w").project).toBe(join("/w", ".pi"));
   });
+
+  it("follows PI_CODING_AGENT_DIR for the user-global dir", () => {
+    const previous = process.env.PI_CODING_AGENT_DIR;
+    const agentDir = join(tmpdir(), "pi-relocated-agent");
+    process.env.PI_CODING_AGENT_DIR = agentDir;
+    try {
+      expect(customSystemPromptDirs(null).global).toBe(agentDir);
+    } finally {
+      if (previous === undefined) delete process.env.PI_CODING_AGENT_DIR;
+      else process.env.PI_CODING_AGENT_DIR = previous;
+    }
+  });
 });

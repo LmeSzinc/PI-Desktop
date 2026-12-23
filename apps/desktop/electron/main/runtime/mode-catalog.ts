@@ -63,7 +63,8 @@ function isBuiltinId(id: string): boolean {
 const MAX_USER_MODE_DIRECTORIES = 64;
 
 export function modeDefinitionsDir(): string {
-  return join(homedir(), ".pi", "modes");
+  const configured = process.env.PI_DESKTOP_MODES_DIR?.trim();
+  return configured || join(homedir(), ".pi", "modes");
 }
 
 function modeError(errorCode: string, message: string, data?: Record<string, unknown>): Error {
