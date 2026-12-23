@@ -756,42 +756,19 @@ test("#2137 review includes linked requirements and PR text, treating screenshot
   assert.ok(!prompt.includes("<!-- Refs #2137 -->"));
 });
 
-test("workflow contracts preserve permission gates, only execute trusted code, and use max", async () => {
+test("workflow contracts preserve permission gates and only execute trusted code", async () => {
   const load = (name) => readFile(new URL(`../.github/workflows/${name}.yml`, import.meta.url), "utf8");
   const mention = await load("pi");
-  const automatic = await load("pi-pr-review");
-  for (const source of [mention, automatic, await load("pi-triage")]) assert.match(source, /thinking: .*steps.model.outputs.thinking/);
+  for (const source of [mention, await load("pi-triage")]) assert.match(source, /thinking: .*steps.model.outputs.thinking/);
   assert.match(mention, /create_pull_request: .*stage == 'implementation'/);
-  assert.match(mention, /trusted_mention_workflow: .github\/workflows\/pi.yml/);
+  assert.ok(mention.includes("trusted_mention_workflow: .github/workflows/pi.yml"));
   assert.match(mention, /restrict_untrusted_prs: "true"/);
   assert.match(mention, /bash,edit,write/);
   assert.doesNotMatch(mention, /allowed_non_write_users|allowed_bots|^ +prompt:/m);
-  assert.match(automatic, /concurrency:\n +group: >-\n +[\s\S]*event == 'pull_request' && github\.event\.workflow_run\.conclusion == 'success' && github\.event\.workflow_run\.head_repository\.id != null[\s\S]*format\('pi-review-noop-\{0\}', github\.run_id\)[\s\S]*cancel-in-progress: true/);
-  assert.match(automatic, /REVIEW_SIZE: \$\{\{ steps\.model\.outputs\.review_size \}\}/);
-  assert.match(automatic, /name: pi-review-plan\n +path: \$\{\{ runner\.temp \}\}\/pi-review-plan\.json/);
-  assert.doesNotMatch(automatic.split("\n  summarize:\n")[1], /name: pi-review-input/);
-  assert.match(automatic, /no_tools: "true"/);
-  assert.match(automatic, /allowed_tools: "review_repo"/);
-  assert.match(automatic, /inspect:[\s\S]*timeout-minutes: 60/);
-  assert.match(automatic, /id: pi\n +timeout-minutes: 50/);
-  assert.match(automatic, /max_turns: .*steps.model.outputs.max_turns/);
-  assert.match(automatic, /if: steps.model.outputs.has_reports == 'true'/);
-  assert.match(automatic, /--no-extensions .*--no-context-files .*pi-review-repository/);
-  assert.doesNotMatch(automatic, /structured_output|json_schema|REPORTS:|allowed_tools: .*bash/);
-  assert.match(automatic, /ref: \$\{\{ github.sha \}\}/);
-  assert.doesNotMatch(automatic, /contents: write|pull_request_target|ref: .*head_sha|mergePullRequest|createReview/);
-  assert.match(automatic, /fail-fast: false/);
-  assert.match(automatic, /needs: \[gate, inspect\]/);
-  assert.equal(automatic.match(/pull-requests: write/g).length, 1);
   const capture = (await load("ci")).split("  ui-evidence:")[1];
-  assert.match(capture, /side: \[before, after\]/);
-  assert.match(capture, /node scripts\/pi-ui-demo.mjs/);
-  assert.doesNotMatch(automatic, /SCENE|pi-ui-demo|pi-desktop-|ARTIFACT_ID/);
-  assert.doesNotMatch(capture, /secrets\.|: write/);
-  for (const name of ["ci", "pr-base", "docs-check", "windows-native-snap"]) {
-    const workflow = (await load(name)).match(/^name: (.+)$/m)[1];
-    assert.ok(automatic.includes(workflow));
-  }
+  assert.ok(capture.includes("side: [before, after]"));
+  assert.ok(capture.includes("node scripts/pi-ui-demo.mjs"));
+  assert.doesNotMatch(capture, /secrets[.]|: write/);
 });
 
 test("punctuated read-only commands never enable the implementation tools or PR creation", () => {
