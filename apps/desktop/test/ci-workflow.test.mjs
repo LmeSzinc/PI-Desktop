@@ -234,151 +234,35 @@ test("the Linux package config lets the workflow choose the architecture", () =>
   assert.equal(build.rpm.artifactName, "pi-desktop-${version}-${arch}.${ext}");
 });
 
-test("release matrix packages both native macOS architectures", () => {
-  assert.match(
-    releaseWorkflowSource,
-    /name: macOS arm64[\s\S]*?os: macos-15[\s\S]*?arch: arm64[\s\S]*?runner_arch: arm64/,
-  );
-  assert.match(
-    releaseWorkflowSource,
-    /name: macOS Intel x64[\s\S]*?os: macos-15-intel[\s\S]*?arch: x64[\s\S]*?runner_arch: x86_64/,
-  );
-  assert.match(
-    releaseWorkflowSource,
-    /name: Package installers \(\$\{\{ matrix\.dist \}\}\)[\s\S]*?if: matrix\.platform != 'macos'[\s\S]*?run: pnpm --filter @pi-desktop\/desktop run \$\{\{ matrix\.dist \}\} -- --\$\{\{ matrix\.arch \}\}/,
-  );
-  assert.equal(
-    JSON.parse(desktopPackageSource).build.mac.artifactName,
-    "PI-Desktop-${version}-${arch}-mac.${ext}",
-    "macOS ZIP names include the target architecture",
-  );
-  assert.equal(
-    JSON.parse(desktopPackageSource).build.dmg.artifactName,
-    "PI-Desktop-${version}-${arch}.${ext}",
-    "macOS DMG names include the target architecture",
-  );
-  assert.match(
-    releaseWorkflowSource,
-    /Package unsigned macOS installer[\s\S]*?pnpm --filter @pi-desktop\/desktop run dist:mac -- --\$\{\{ matrix\.arch \}\}/,
-    "unsigned macOS builds use the shared artifact naming config",
-  );
-  assert.doesNotMatch(
-    releaseWorkflowSource,
-    /-c\.(?:dmg|zip)\.artifactName/,
-    "release workflow does not pass unsupported target overrides",
-  );
-  assert.match(
-    releaseWorkflowSource,
-    /name: Verify macOS artifact names[\s\S]*?Expected exactly one[\s\S]*?Unexpected unlabelled or wrong-architecture macOS artifact/,
-    "macOS publication rejects ambiguous artifact names",
-  );
-  assert.match(
-    releaseWorkflowSource,
-    /latest-mac-\$\{\{ matrix\.arch \}\}\.yml/,
-  );
-  assert.match(releaseWorkflowSource, /Merge macOS updater metadata[\s\S]*?ruby/);
-});
-
-test("official macOS release signing is required while fork suffix tags stay unsigned", () => {
-  assert.match(
-    releaseWorkflowSource,
-    /workflow_dispatch:\s+inputs:\s+sign_macos:[\s\S]*?default:\s*true[\s\S]*?type:\s*boolean/,
-  );
-  assert.ok(
-    releaseWorkflowSource.includes(
-      "MACOS_SIGN_RELEASE: ${{ (github.event_name != 'workflow_dispatch' && !contains(github.ref_name, '-fork.')) || (github.event_name == 'workflow_dispatch' && inputs.sign_macos == true) }}",
-    ),
-  );
-
-  const unsignedBlock = releaseWorkflowSource.match(
-    /- name: Package unsigned macOS installer[\s\S]*?(?=\n      - name:)/,
-  )?.[0];
-  assert.ok(unsignedBlock, "unsigned macOS debug package step is missing");
-  assert.match(unsignedBlock, /env\.MACOS_SIGN_RELEASE != 'true'/);
-  assert.match(unsignedBlock, /CSC_IDENTITY_AUTO_DISCOVERY:\s*'false'/);
-  assert.doesNotMatch(unsignedBlock, /CSC_LINK:|CSC_KEY_PASSWORD:|APPLE_/);
-  assert.doesNotMatch(unsignedBlock, /forceCodeSigning|notarize/);
-
-  assert.match(
-    releaseWorkflowSource,
-    /Require macOS signing and notarization secrets[\s\S]*?Missing GitHub Actions secrets for macOS signing/,
-  );
-  assert.match(releaseWorkflowSource, /APPLE_TEAM_ID must be DUV63RKYTW/);
-
-  const signedBlock = releaseWorkflowSource.match(
-    /- name: Package signed and notarized macOS installer[\s\S]*?(?=\n      - name:)/,
-  )?.[0];
-  assert.ok(signedBlock, "signed macOS package step is missing");
-  assert.match(signedBlock, /env\.MACOS_SIGN_RELEASE == 'true'/);
-  for (const secret of [
-    "CSC_LINK",
-    "CSC_KEY_PASSWORD",
-    "APPLE_ID",
-    "APPLE_APP_SPECIFIC_PASSWORD",
-    "APPLE_TEAM_ID",
+test("release workflow builds Windows and Linux only", () => {
+  for (const required of [
+    "name: Windows x64",
+    "platform: windows",
+    "dist: dist:win",
+    "name: Linux x64",
+    "name: Linux arm64",
+    "platform: linux",
+    "dist: dist:linux",
+    "- name: Package installers (${{ matrix.dist }})",
+    "run: pnpm --filter @pi-desktop/desktop run ${{ matrix.dist }} -- --${{ matrix.arch }}",
   ]) {
-    assert.match(signedBlock, new RegExp(`${secret}:\\s*\\$\\{\\{\\s*secrets\\.${secret}\\s*\\}\\}`));
+    assert.ok(releaseWorkflowSource.includes(required), required);
   }
-  // electron-builder throws InvalidConfigurationError when an identity name
-  // keeps the "Developer ID Application:" prefix, so CSC_NAME carries the bare
-  // common name and the CLI must not pass -c.mac.identity.
-  assert.match(signedBlock, /CSC_NAME: "XingYu Liu \(DUV63RKYTW\)"/);
-  assert.doesNotMatch(signedBlock, /-c\.mac\.identity=/);
-  assert.doesNotMatch(signedBlock, /CSC_NAME: "Developer ID Application:/);
-  assert.match(signedBlock, /-c\.mac\.notarize=true/);
-  // The single "signing PI-Desktop.app" line electron-builder prints does not
-  // tell walking, per-file codesign, silent retries, and the Apple
-  // notarization wait apart; the signing trace and the watchdog carry the rest.
-  assert.match(
-    signedBlock,
-    /DEBUG: "electron-osx-sign\*,electron-notarize\*"/,
-  );
-  // builder-util's `executing` debug line prints every spawned command with a
-  // stem list that does not cover `security set-key-partition-list -k <p12
-  // password>`, so electron-builder's namespace is deliberately excluded.
-  assert.doesNotMatch(signedBlock, /DEBUG: ".*electron-builder.*"/);
-  assert.match(signedBlock, /PI_SIGNING_TIMEOUT_SECONDS: "1800"/);
-  assert.match(signedBlock, /PI_SIGNING_STALL_SECONDS: "300"/);
-  assert.match(signedBlock, /PI_STAPLER_MAX_ATTEMPTS: "6"/);
-  assert.match(signedBlock, /PI_STAPLER_RETRY_DELAY_SECONDS: "10"/);
-  assert.match(
-    signedBlock,
-    /node scripts\/macos-signing-watchdog\.mjs \\\n\s+--label "dist:mac-\$\{\{ matrix\.arch \}\}" \\\n\s+-- pnpm --filter @pi-desktop\/desktop run dist:mac/,
-    "the signed macOS packaging phase runs under the signing watchdog",
-  );
-  // electron-builder notarizes only the .app; the DMG needs its own
-  // submission before the ticket can be stapled (error 65 otherwise).
-  const dmgBlock = releaseWorkflowSource.match(
-    /- name: Notarize and staple the macOS DMG[\s\S]*?(?=\n      - name:)/,
-  )?.[0];
-  assert.ok(dmgBlock, "DMG notarization step is missing");
-  assert.match(dmgBlock, /env\.MACOS_SIGN_RELEASE == 'true'/);
-  for (const secret of [
-    "APPLE_ID",
-    "APPLE_APP_SPECIFIC_PASSWORD",
-    "APPLE_TEAM_ID",
+  for (const forbidden of [
+    "name: macOS arm64",
+    "name: macOS Intel x64",
+    "macos-15",
+    "macos-15-intel",
+    "platform: macos",
+    "dist:mac",
+    "latest-mac",
+    "sign_macos",
+    "MACOS_SIGN_RELEASE",
+    "Merge macOS updater metadata",
+    "if: matrix.platform != 'macos'",
   ]) {
-    assert.match(
-      dmgBlock,
-      new RegExp(`${secret}:\\s*\\$\\{\\{\\s*secrets\\.${secret}\\s*\\}\\}`),
-    );
+    assert.ok(!releaseWorkflowSource.includes(forbidden), forbidden);
   }
-  assert.match(
-    dmgBlock,
-    /node scripts\/macos-signing-watchdog\.mjs[\s\S]*?-- scripts\/notarize-and-staple-macos-release-dmg\.sh apps\/desktop\/release/,
-    "the DMG notarization wait runs under the signing watchdog",
-  );
-  assert.match(dmgBlock, /PI_SIGNING_TIMEOUT_SECONDS: "1200"/);
-  assert.match(
-    releaseWorkflowSource,
-    /- name: Analyze the packaged macOS app bundle[\s\S]*?if: matrix\.platform == 'macos'[\s\S]*?continue-on-error: true[\s\S]*?run: node scripts\/macos-bundle-inventory\.mjs apps\/desktop\/release/,
-    "the packaged macOS bundle is measured, without failing a release",
-  );
-  assert.match(
-    releaseWorkflowSource,
-    /Notarize and staple the macOS DMG[\s\S]*?if: matrix\.platform == 'macos' && env\.MACOS_SIGN_RELEASE == 'true'[\s\S]*?Verify signed and notarized macOS installer/,
-  );
-  assert.doesNotMatch(releaseWorkflowSource, /scripts\/staple-macos-release-dmg\.sh/);
 });
 
 test("the signed local macOS lane selects the native runner architecture", () => {
@@ -436,14 +320,14 @@ test("the signed local macOS lane selects the native runner architecture", () =>
  * one command became a positional argument while the other still pointed at a
  * deleted script. Every script path either lane references must exist.
  */
-test("both macOS lanes only reference scripts that exist", async () => {
+test("release workflows only reference scripts that exist", async () => {
   const referenced = new Set();
   for (const source of [releaseMacScriptSource, releaseWorkflowSource]) {
     for (const match of source.matchAll(/(?<![\w./-])scripts\/[A-Za-z0-9._-]+\.(?:sh|mjs)/g)) {
       referenced.add(match[0]);
     }
   }
-  assert.ok(referenced.size >= 6, "the macOS lanes reference their scripts");
+  assert.ok(referenced.size >= 4, "the release workflows reference their scripts");
   const missing = [];
   for (const relPath of referenced) {
     try {
@@ -455,20 +339,25 @@ test("both macOS lanes only reference scripts that exist", async () => {
   assert.deepEqual(missing, []);
 });
 
-test("macOS signing instrumentation stays out of the Windows and Linux lanes", () => {
-  const instrumentation =
-    /macos-signing-watchdog|macos-signing-diagnostics|macos-bundle-inventory/;
-  const stepBlock = (name) =>
-    releaseWorkflowSource.match(new RegExp(`- name: ${name}[^]*?(?=\\n      - name:)`))?.[0] ??
-    "";
-  assert.doesNotMatch(stepBlock("Package installers"), instrumentation);
-  assert.doesNotMatch(stepBlock("Verify Linux host-core glibc floor"), instrumentation);
-  assert.doesNotMatch(stepBlock("Export Linux ASAR release asset"), instrumentation);
-  // The unsigned macOS debug lane reports its bundle size but must not gain a
-  // signing identity, notarization, or publishing behaviour.
-  const unsignedBlock = stepBlock("Package unsigned macOS installer");
-  assert.ok(unsignedBlock, "unsigned macOS debug package step is missing");
-  assert.doesNotMatch(unsignedBlock, instrumentation);
+test("release workflow stays free of macOS signing instrumentation", () => {
+  for (const forbidden of [
+    "Package unsigned macOS installer",
+    "Require macOS signing and notarization secrets",
+    "Package signed and notarized macOS installer",
+    "Diagnose macOS signing environment",
+    "Notarize and staple the macOS DMG",
+    "Verify signed and notarized macOS installer",
+    "Verify macOS artifact names",
+    "Disambiguate macOS update metadata",
+    "macos-signing-watchdog",
+    "macos-signing-diagnostics",
+    "macos-bundle-inventory",
+    "latest-mac",
+    "MACOS_SIGN_RELEASE",
+    "sign_macos",
+  ]) {
+    assert.ok(!releaseWorkflowSource.includes(forbidden), forbidden);
+  }
 });
 
 test("GitHub releases trigger the CNB mirror pipeline with a JSON payload", () => {
